@@ -49,6 +49,10 @@ class TripViewModel(private val appContext: Context) : ViewModel() {
     fun fuelPricePerGallon(): Double =
         VehicleProfileRepository(appContext).load().fuelPricePerGallon.toDoubleOrNull() ?: 0.0
 
+    /** True si el perfil ya tiene la cilindrada (necesaria para estimar consumo sin MAF). */
+    fun displacementSet(): Boolean =
+        (VehicleProfileRepository(appContext).load().displacementL.toDoubleOrNull() ?: 0.0) > 0.0
+
     class Factory(private val appContext: Context) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =

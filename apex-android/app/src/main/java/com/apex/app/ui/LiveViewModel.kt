@@ -14,7 +14,9 @@ import com.apex.app.data.vehicle.VehicleProfile
 import com.apex.app.data.vehicle.VehicleProfileRepository
 import com.apex.app.data.obd.commands.CoolantCommand
 import com.apex.app.data.obd.commands.EngineLoadCommand
+import com.apex.app.data.obd.commands.FuelRateCommand
 import com.apex.app.data.obd.commands.IntakeTempCommand
+import com.apex.app.data.obd.commands.MafCommand
 import com.apex.app.data.obd.commands.MapCommand
 import com.apex.app.data.obd.commands.RpmCommand
 import com.apex.app.data.obd.commands.SpeedCommand
@@ -46,6 +48,8 @@ data class LiveUiState(
     val timing: Int? = null,
     val voltage: Float? = null,
     val vehicle: VehicleInfo? = null,
+    val fuelStatus: String? = null,
+    val fuelReady: Boolean = false,
     val log: List<String> = emptyList()
 )
 
@@ -103,6 +107,7 @@ class LiveViewModel(
                     appendLog("Conectado. Inicializando…")
                     initializer.initialize().forEach { appendLog(it) }
                     scanVehicle()
+                    checkFuelCapability()
                     startPolling()
                 }
                 is Result.Failure -> appendLog("Error: ${r.error.message}")
@@ -175,6 +180,51 @@ class LiveViewModel(
             nickname = current.nickname.ifBlank { listOfNotNull(make, model).joinToString(" ") }
         )
         vehicleRepo.save(updated)
+    }
+
+    /**
+     * Prueba, al conectar, con qué método se puede medir el consumo y deja un
+     * estado claro para la UI. Así el usuario sabe de una si va a funcionar o qué falta.
+     */
+    private suspend fun checkFuelCapability() {
+        val disp = vehicleRepo.load().displacementL.toDoubleOrNull() ?: 0.0
+        // 1. Caudal directo (PID 015E) — el método más exacto.
+        val rate = readFloatRaw(FuelRateCommand())
+        if (rate != null && rate > 0f) { setFuel(true, "Consumo listo · método: caudal directo"); return }
+        // 2. Sensor MAF (PID 10).
+        val maf = readFloatRaw(MafCommand())
+        if (maf != null && maf > 0f) { setFuel(true, "Consumo listo · método: sensor MAF"); return }
+        // 3. MAP + cilindrada (speed-density).
+        val map = readIntRaw(MapCommand())
+        if (map != null && map > 0) {
+            if (disp > 0.0) setFuel(true, "Consumo listo · método: MAP + cilindrada (%.1f L)".format(disp))
+            else setFuel(false, "Falta la CILINDRADA en “Carro” para medir el consumo")
+            return
+        }
+        setFuel(false, "Tu carro no entrega datos de combustible por OBD")
+    }
+
+    private fun setFuel(ready: Boolean, status: String) {
+        _ui.value = _ui.value.copy(fuelReady = ready, fuelStatus = status)
+        appendLog(status)
+    }
+
+    private suspend fun readFloatRaw(cmd: com.apex.app.data.obd.ObdCommand<Float>): Float? {
+        val r = transport.send(cmd.command)
+        if (r is Result.Success) {
+            val p = cmd.parse(r.data)
+            if (p is Result.Success) return p.data
+        }
+        return null
+    }
+
+    private suspend fun readIntRaw(cmd: com.apex.app.data.obd.ObdCommand<Int>): Int? {
+        val r = transport.send(cmd.command)
+        if (r is Result.Success) {
+            val p = cmd.parse(r.data)
+            if (p is Result.Success) return p.data
+        }
+        return null
     }
 
     private fun startPolling() {

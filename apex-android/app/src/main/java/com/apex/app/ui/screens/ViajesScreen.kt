@@ -73,6 +73,7 @@ fun ViajesScreen(viewModel: TripViewModel) {
     val trips by viewModel.trips.collectAsState()
     val context = LocalContext.current
     val price = remember { viewModel.fuelPricePerGallon() }
+    val dispSet = remember { viewModel.displacementSet() }
     val exportScope = rememberCoroutineScope()
     var selected by remember { mutableStateOf<Trip?>(null) }
     var choosing by remember { mutableStateOf(false) }
@@ -150,13 +151,20 @@ fun ViajesScreen(viewModel: TripViewModel) {
                         color = ApexColors.Muted, fontSize = 11.sp
                     )
                 }
+                if (!state.recording && !dispSet) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "⚠️ Falta la cilindrada. Ve a Más → Carro y complétala para que el viaje mida el consumo.",
+                        color = ApexColors.Orange, fontSize = 11.sp
+                    )
+                }
                 Spacer(Modifier.height(16.dp))
             }
 
             // --- Detalle del viaje terminado / seleccionado ---
             if (!state.recording && detail != null) {
                 item {
-                    TripDetail(detail, price)
+                    TripDetail(detail, price, dispSet)
                     if (detail.rpmBands.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
                         SectionLabel("Consumo vs RPM")
@@ -241,7 +249,7 @@ private fun RecordingCard(state: com.apex.app.ui.TripUiState) {
 }
 
 @Composable
-private fun TripDetail(trip: Trip, price: Double) {
+private fun TripDetail(trip: Trip, price: Double, displacementSet: Boolean) {
     val kmPerGal = trip.kmPerL?.let { it * GAL_IN_L }
     val gallons = trip.fuelLiters?.let { it / GAL_IN_L }
     val cost = if (gallons != null && price > 0) gallons * price else null
@@ -277,6 +285,14 @@ private fun TripDetail(trip: Trip, price: Double) {
                     "Tiempo" to formatDuration(trip.durationMs)
                 )
             )
+        }
+        if (trip.fuelLiters == null) {
+            Spacer(Modifier.height(8.dp))
+            val reason = if (!displacementSet)
+                "No se midió el consumo: falta la cilindrada en “Carro”. Complétala y el próximo viaje sí lo medirá."
+            else
+                "Tu carro no entregó datos de combustible por OBD, así que el consumo no se puede medir en este vehículo."
+            Text(reason, color = ApexColors.Orange, fontSize = 11.sp, lineHeight = 16.sp)
         }
         Spacer(Modifier.height(12.dp))
 

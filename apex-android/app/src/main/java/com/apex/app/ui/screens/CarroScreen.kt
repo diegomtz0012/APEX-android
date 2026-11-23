@@ -88,6 +88,16 @@ fun CarroScreen(repository: VehicleProfileRepository) {
         Field("Precio del combustible por galón", fuelPrice, numeric = true) { fuelPrice = it; saved = false }
 
         Spacer(Modifier.height(6.dp))
+        Text(
+            text = if (displacement.toDoubleOrNull()?.let { it > 0 } == true)
+                "✅ La cilindrada permite medir el consumo aunque tu carro no dé el dato directo."
+            else
+                "⚠️ Sin la cilindrada, si tu carro no entrega consumo directo, los viajes no podrán medirlo.",
+            color = if (displacement.toDoubleOrNull()?.let { it > 0 } == true) ApexColors.Green else ApexColors.Orange,
+            fontSize = 11.sp
+        )
+
+        Spacer(Modifier.height(6.dp))
         Text("Combustible", color = ApexColors.Muted, fontSize = 12.sp)
         Spacer(Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth()) {

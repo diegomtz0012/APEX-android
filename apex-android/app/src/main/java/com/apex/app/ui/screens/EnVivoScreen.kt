@@ -1,5 +1,7 @@
 package com.apex.app.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,6 +27,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -60,6 +63,39 @@ fun EnVivoScreen(viewModel: LiveViewModel) {
         Spacer(Modifier.height(18.dp))
 
         if (connected) {
+            // Estado del consumo: le dice al usuario si va a medir y qué falta.
+            state.fuelStatus?.let { status ->
+                val color = if (state.fuelReady) ApexColors.Green else ApexColors.Orange
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 14.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(color.copy(alpha = 0.10f))
+                        .border(1.dp, color.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                        .padding(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (state.fuelReady) "✅" else "⚠️", fontSize = 14.sp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = status,
+                            color = color,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    if (!state.fuelReady) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Ve a Más → Carro y completa la cilindrada; luego reconéctate.",
+                            color = ApexColors.Muted,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+
             // Medidores (cada uno en su tarjeta, sin encimarse)
             Row(
                 modifier = Modifier.fillMaxWidth(),
