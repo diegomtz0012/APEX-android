@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.apex.app.data.vehicle.VehicleProfileRepository
 import com.apex.app.ui.screens.AsistenteScreen
 import com.apex.app.ui.screens.CarroScreen
+import com.apex.app.ui.screens.DiagnosticoScreen
 import com.apex.app.ui.screens.DynoScreen
 import com.apex.app.ui.screens.EnVivoScreen
 import com.apex.app.ui.screens.EscanerScreen
@@ -137,6 +138,7 @@ private fun MoreSection(
                 "historial" -> "Historial"
                 "escaner" -> "Escáner de fallas"
                 "dyno" -> "Dinamómetro"
+                "diagnostico" -> "Diagnóstico APEX"
                 else -> "Tu carro"
             },
             onBack = onBack
@@ -146,6 +148,7 @@ private fun MoreSection(
             "historial" -> HistorialScreen(measureViewModel)
             "escaner" -> EscanerScreen(scannerViewModel)
             "dyno" -> DynoScreen(dynoViewModel)
+            "diagnostico" -> DiagnosticoScreen()
             else -> CarroScreen(vehicleRepository)
         }
     }

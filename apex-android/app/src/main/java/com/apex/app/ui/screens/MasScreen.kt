@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.ShowChart
@@ -54,6 +55,10 @@ fun MasScreen(onSelect: (String) -> Unit) {
         Spacer(Modifier.height(10.dp))
         MasItem(Icons.Rounded.Build, "Escáner de fallas", "Leer y borrar códigos de falla") {
             onSelect("escaner")
+        }
+        Spacer(Modifier.height(10.dp))
+        MasItem(Icons.Rounded.FactCheck, "Diagnóstico APEX", "Prueba qué funciona en tu carro") {
+            onSelect("diagnostico")
         }
         Spacer(Modifier.height(10.dp))
         MasItem(Icons.Rounded.DirectionsCar, "Tu carro", "Perfil del vehículo") {
