@@ -50,6 +50,9 @@ data class LiveUiState(
     val vehicle: VehicleInfo? = null,
     val fuelStatus: String? = null,
     val fuelReady: Boolean = false,
+    val fuelLh: Float? = null,          // consumo instantáneo (litros/hora)
+    val kmPerGalLive: Float? = null,    // rendimiento instantáneo (km/galón)
+    val fuelDiag: String? = null,       // diagnóstico: qué devuelve cada sensor
     val log: List<String> = emptyList()
 )
 
@@ -76,10 +79,17 @@ class LiveViewModel(
     private val intakeCmd = IntakeTempCommand()
     private val timingCmd = TimingAdvanceCommand()
     private val voltageCmd = VoltageCommand()
+    private val fuelRateCmd = FuelRateCommand()
+    private val mafLiveCmd = MafCommand()
     private var pollJob: Job? = null
 
+    // Parámetros de consumo (se fijan al conectar desde el perfil).
+    private var liveAfr = 14.7
+    private var liveDensity = 745.0
+    private var liveDisp = 0.0
+
     private val extraReaders: List<suspend () -> Unit> = listOf(
-        ::readThrottle, ::readLoad, ::readMap, ::readIntake, ::readTiming, ::readVoltage
+        ::readThrottle, ::readLoad, ::readMap, ::readIntake, ::readVoltage, ::readFuelLive
     )
     private var extraIndex = 0
 
@@ -107,6 +117,7 @@ class LiveViewModel(
                     appendLog("Conectado. Inicializando…")
                     initializer.initialize().forEach { appendLog(it) }
                     scanVehicle()
+                    loadFuelParams()
                     checkFuelCapability()
                     startPolling()
                 }
@@ -207,6 +218,45 @@ class LiveViewModel(
     private fun setFuel(ready: Boolean, status: String) {
         _ui.value = _ui.value.copy(fuelReady = ready, fuelStatus = status)
         appendLog(status)
+    }
+
+    private fun loadFuelParams() {
+        val p = vehicleRepo.load()
+        if (p.diesel) { liveAfr = 14.5; liveDensity = 832.0 } else { liveAfr = 14.7; liveDensity = 745.0 }
+        liveDisp = p.displacementL.toDoubleOrNull() ?: 0.0
+    }
+
+    /**
+     * Calcula el consumo en vivo con la misma lógica del viaje (caudal directo →
+     * MAF → MAP+cilindrada) y deja un diagnóstico con lo que respondió cada sensor.
+     */
+    private suspend fun readFuelLive() {
+        val rateDirect = readFloatRaw(fuelRateCmd)   // PID 015E
+        val maf = readFloatRaw(mafLiveCmd)           // PID 10
+        val mapV = readIntRaw(mapCmd)                // PID 0B
+        val iat = readIntRaw(intakeCmd)              // PID 0F
+        val rpm = _ui.value.rpm ?: 0
+        val speed = _ui.value.speed ?: 0
+
+        var lh: Float? = null
+        when {
+            rateDirect != null && rateDirect > 0f -> lh = rateDirect
+            maf != null && maf > 0f -> lh = ((maf / liveAfr / liveDensity) * 3600.0).toFloat()
+            mapV != null && mapV > 0 && iat != null && liveDisp > 0.0 && rpm > 0 -> {
+                val iatK = iat + 273.15
+                val airDensity = (mapV * 1000.0) / (287.0 * iatK)
+                val volPerSec = (rpm / 2.0 / 60.0) * (liveDisp / 1000.0) * 0.85
+                val gps = airDensity * volPerSec * 1000.0
+                lh = ((gps / liveAfr / liveDensity) * 3600.0).toFloat()
+            }
+        }
+        val kmGal = if (lh != null && lh > 0f && speed > 0)
+            (speed / (lh / 3.785411784f)) else null
+        val diag = "015E=${rateDirect?.let { "%.1f".format(it) } ?: "—"} · " +
+            "MAF=${maf?.let { "%.1f".format(it) } ?: "—"} · " +
+            "MAP=${mapV ?: "—"} · IAT=${iat ?: "—"} · " +
+            "cil=${if (liveDisp > 0.0) "%.1f".format(liveDisp) else "—"}"
+        _ui.value = _ui.value.copy(fuelLh = lh, kmPerGalLive = kmGal, fuelDiag = diag)
     }
 
     private suspend fun readFloatRaw(cmd: com.apex.app.data.obd.ObdCommand<Float>): Float? {

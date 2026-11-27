@@ -96,6 +96,46 @@ fun EnVivoScreen(viewModel: LiveViewModel) {
                 }
             }
 
+            // Consumo en vivo + diagnóstico (qué devuelve cada sensor del carro).
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 14.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(ApexColors.Surface)
+                    .border(1.dp, ApexColors.Border, RoundedCornerShape(12.dp))
+                    .padding(14.dp)
+            ) {
+                Text(
+                    "CONSUMO EN VIVO",
+                    color = ApexColors.Faint, fontSize = 10.sp, fontFamily = FontFamily.Monospace
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column {
+                        Text(
+                            state.fuelLh?.let { "%.1f".format(it) } ?: "—",
+                            color = ApexColors.Orange, fontSize = 26.sp, fontWeight = FontWeight.Bold
+                        )
+                        Text("L/h", color = ApexColors.Muted, fontSize = 10.sp)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            state.kmPerGalLive?.let { "%.0f".format(it) } ?: "—",
+                            color = ApexColors.Cyan, fontSize = 26.sp, fontWeight = FontWeight.Bold
+                        )
+                        Text("km/gal", color = ApexColors.Muted, fontSize = 10.sp)
+                    }
+                }
+                state.fuelDiag?.let { diag ->
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        diag,
+                        color = ApexColors.Faint, fontSize = 9.sp, fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+
             // Medidores (cada uno en su tarjeta, sin encimarse)
             Row(
                 modifier = Modifier.fillMaxWidth(),
