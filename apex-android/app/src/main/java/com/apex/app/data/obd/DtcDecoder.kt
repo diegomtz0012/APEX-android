@@ -37,37 +37,46 @@ object DtcDecoder {
 
     fun decodeMode03(raw: String): List<Dtc> {
         val upper = raw.uppercase()
-        if (upper.contains("NO DATA") || upper.contains("UNABLE") || upper.contains("ERROR")) {
+        if (upper.contains("NO DATA") || upper.contains("UNABLE") ||
+            upper.contains("ERROR") || upper.contains("SEARCHING")
+        ) {
             return emptyList()
         }
-        val clean = upper.replace(Regex("[^0-9A-F]"), "")
-        val idx = clean.indexOf("43")
-        if (idx < 0) return emptyList()
 
-        var after = clean.substring(idx + 2)
-        // Pasar a bytes.
-        val bytes = ArrayList<Int>()
-        var i = 0
-        while (i + 1 < after.length) {
-            val b = after.substring(i, i + 2).toIntOrNull(16) ?: break
-            bytes.add(b)
-            i += 2
-        }
-        if (bytes.isEmpty()) return emptyList()
-
-        // Formato CAN: el primer byte tras 43 puede ser la cantidad de códigos
-        // (queda un número impar de bytes). Si es así, lo saltamos.
-        val start = if (bytes.size % 2 == 1) 1 else 0
-
+        // Procesar LÍNEA POR LÍNEA: cada ECU/trama viene en su propia línea.
+        // Juntarlas (como antes) hacía que un "43 00" de "sin códigos" se
+        // releyera como un código fantasma (43 00 -> C0300).
+        val seen = LinkedHashSet<String>()
         val result = ArrayList<Dtc>()
-        var j = start
-        while (j + 1 < bytes.size) {
-            val a = bytes[j]
-            val b = bytes[j + 1]
-            j += 2
-            if (a == 0 && b == 0) continue // relleno / sin código
-            val code = decodeOne(a, b)
-            result.add(Dtc(code = code, description = describe(code)))
+        for (line in upper.split('\r', '\n')) {
+            val clean = line.replace(Regex("[^0-9A-F]"), "")
+            val idx = clean.indexOf("43")
+            if (idx < 0) continue
+
+            val after = clean.substring(idx + 2)
+            val bytes = ArrayList<Int>()
+            var i = 0
+            while (i + 1 < after.length) {
+                val b = after.substring(i, i + 2).toIntOrNull(16) ?: break
+                bytes.add(b)
+                i += 2
+            }
+            if (bytes.isEmpty()) continue
+
+            // Formato CAN: el primer byte tras 43 puede ser la cantidad de
+            // códigos (queda un número impar de bytes). Si es así, lo saltamos.
+            val start = if (bytes.size % 2 == 1) 1 else 0
+
+            var j = start
+            while (j + 1 < bytes.size) {
+                val a = bytes[j]
+                val b = bytes[j + 1]
+                j += 2
+                if (a == 0 && b == 0) continue           // relleno / sin código
+                if (a == 0x43 && b == 0x00) continue      // artefacto "sin códigos"
+                val code = decodeOne(a, b)
+                if (seen.add(code)) result.add(Dtc(code = code, description = describe(code)))
+            }
         }
         return result
     }
