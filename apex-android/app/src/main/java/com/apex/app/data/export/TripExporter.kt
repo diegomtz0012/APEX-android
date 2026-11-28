@@ -7,6 +7,7 @@ import com.apex.app.data.trip.RouteFlag
 import com.apex.app.data.trip.Trip
 import com.apex.app.data.trip.TripMode
 import com.apex.app.data.trip.TripRepository
+import com.apex.app.data.vehicle.VehicleProfileRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -25,7 +26,9 @@ object TripExporter {
     suspend fun export(context: Context, trips: List<Trip>, price: Double): File =
         withContext(Dispatchers.IO) {
             val withAddresses = fillAddresses(context, trips)
+            val profile = VehicleProfileRepository(context).load()
             val sheets = listOf(
+                consolidadoSheet(withAddresses, profile, price),
                 resumenSheet(withAddresses, price),
                 zonasSheet(withAddresses),
                 recorridoSheet(withAddresses)
@@ -71,6 +74,70 @@ object TripExporter {
         }
     } catch (e: Exception) {
         ""
+    }
+
+    private fun consolidadoSheet(
+        trips: List<Trip>,
+        profile: com.apex.app.data.vehicle.VehicleProfile,
+        price: Double
+    ): Sheet {
+        val rows = ArrayList<List<Cell>>()
+        fun kvs(k: String, v: String) { rows.add(listOf(Cell.Str(k), Cell.Str(v))) }
+        fun kvn(k: String, v: Double) { rows.add(listOf(Cell.Str(k), Cell.Num(v))) }
+        fun blank() { rows.add(listOf(Cell.Str(""))) }
+
+        rows.add(listOf(Cell.Str("CONSOLIDADO DEL VEHICULO")))
+        val name = listOf(profile.make, profile.model, profile.year)
+            .filter { it.isNotBlank() }.joinToString(" ")
+            .ifBlank { profile.nickname.ifBlank { "Mi carro" } }
+        kvs("Vehiculo", name)
+        if (profile.vin.isNotBlank()) kvs("VIN", profile.vin)
+        if (profile.displacementL.isNotBlank()) kvs("Cilindrada (L)", profile.displacementL)
+        kvs("Combustible", if (profile.diesel) "Diesel" else "Gasolina")
+        blank()
+
+        kvn("Viajes registrados", trips.size.toDouble())
+        kvn("Distancia total (km)", round1(trips.sumOf { it.distanceKm }))
+        val totalMs = trips.sumOf { it.durationMs }
+        kvn("Tiempo total (min)", round0(totalMs / 60000.0))
+        val idleMs = trips.sumOf { it.idleMs }
+        kvn("Ralenti total (min)", round0(idleMs / 60000.0))
+        if (totalMs > 0) kvn("Ralenti (% del tiempo)", round0(idleMs.toDouble() / totalMs * 100))
+        blank()
+
+        val fuelTrips = trips.filter { it.fuelLiters != null }
+        val totalGal = fuelTrips.sumOf { it.fuelLiters ?: 0.0 } / GAL_IN_L
+        val kmFuel = fuelTrips.sumOf { it.distanceKm }
+        kvn("Combustible total (gal)", round2(totalGal))
+        if (totalGal > 0) kvn("Rendimiento promedio (km/gal)", round1(kmFuel / totalGal))
+        if (totalGal > 0 && price > 0) kvn("Costo total", round0(totalGal * price))
+        blank()
+
+        val ecoTrips = trips.filter { it.ecoScore > 0 }
+        if (ecoTrips.isNotEmpty()) kvn("Eco-score promedio", round0(ecoTrips.map { it.ecoScore }.average()))
+        kvn("Velocidad maxima (km/h)", (trips.maxOfOrNull { it.maxKmh } ?: 0).toDouble())
+        trips.mapNotNull { it.coolantMax }.maxOrNull()?.let { kvn("Temp refrigerante max (C)", it.toDouble()) }
+        kvn("Aceleraciones bruscas (total)", trips.sumOf { it.hardAccel }.toDouble())
+        kvn("Frenazos bruscos (total)", trips.sumOf { it.hardBrake }.toDouble())
+        blank()
+
+        listOf(TripMode.CIUDAD to "Ciudad", TripMode.CARRETERA to "Carretera").forEach { (m, label) ->
+            val mt = trips.filter { it.mode == m }
+            if (mt.isNotEmpty()) {
+                kvn("$label - viajes", mt.size.toDouble())
+                kvn("$label - distancia (km)", round1(mt.sumOf { it.distanceKm }))
+                val mf = mt.filter { it.fuelLiters != null }
+                val mg = mf.sumOf { it.fuelLiters ?: 0.0 } / GAL_IN_L
+                if (mg > 0) kvn("$label - rendimiento (km/gal)", round1(mf.sumOf { it.distanceKm } / mg))
+            }
+        }
+        blank()
+
+        val anoms = trips.flatMap { it.anomalies }
+        kvn("Anomalias totales", anoms.size.toDouble())
+        anoms.groupBy { it.type }.forEach { (t, l) -> kvs("  - ${anomalyType(t)}", "${l.size}") }
+
+        return Sheet("Consolidado", rows)
     }
 
     private fun resumenSheet(trips: List<Trip>, price: Double): Sheet {

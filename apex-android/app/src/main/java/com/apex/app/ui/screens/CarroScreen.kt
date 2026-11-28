@@ -26,20 +26,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.apex.app.data.export.TripExporter
+import com.apex.app.data.trip.TripRepository
 import com.apex.app.data.vehicle.VehicleProfile
 import com.apex.app.data.vehicle.VehicleProfileRepository
 import com.apex.app.ui.components.SectionLabel
+import com.apex.app.ui.share.ShareUtils
 import com.apex.app.ui.theme.ApexColors
+import kotlinx.coroutines.launch
 
 @Composable
 fun CarroScreen(repository: VehicleProfileRepository) {
@@ -53,6 +59,9 @@ fun CarroScreen(repository: VehicleProfileRepository) {
     var fuelPrice by rememberSaveable { mutableStateOf(initial.fuelPricePerGallon) }
     var diesel by rememberSaveable { mutableStateOf(initial.diesel) }
     var saved by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var exporting by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -131,6 +140,40 @@ fun CarroScreen(repository: VehicleProfileRepository) {
             )
         ) {
             Text(if (saved) "Guardado ✓" else "Guardar", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Button(
+            onClick = {
+                if (!exporting) {
+                    exporting = true
+                    scope.launch {
+                        try {
+                            val trips = TripRepository(context).load()
+                            val p = fuelPrice.toDoubleOrNull() ?: 0.0
+                            val file = TripExporter.export(context, trips, p)
+                            ShareUtils.shareFile(
+                                context, file,
+                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                            )
+                        } finally {
+                            exporting = false
+                        }
+                    }
+                }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = ApexColors.Surface,
+                contentColor = ApexColors.Cyan
+            )
+        ) {
+            Text(
+                if (exporting) "Generando…" else "📊 Descargar consolidado (Excel)",
+                fontWeight = FontWeight.SemiBold, fontSize = 15.sp
+            )
         }
 
         Spacer(Modifier.height(14.dp))
