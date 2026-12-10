@@ -175,6 +175,30 @@ fun EnVivoScreen(viewModel: LiveViewModel) {
                 GaugeCard(state.speed, 220, "VEL", "km/h", ApexColors.Cyan, Modifier.weight(1f))
             }
 
+            // Estabilidad de ralentí: solo aparece cuando el carro está en ralentí.
+            state.idleStable?.let { stable ->
+                val color = if (stable) ApexColors.Green else ApexColors.Red
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(color.copy(alpha = 0.10f))
+                        .border(1.dp, color.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                        .padding(13.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(color))
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text("RALENTÍ", color = ApexColors.Faint, fontSize = 10.sp, fontFamily = ApexMono)
+                        Text(if (stable) "Estable" else "Inestable", color = color, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text("±${state.idleSpread ?: 0} rpm", color = ApexColors.Muted, fontSize = 13.sp, fontFamily = ApexMono)
+                }
+            }
+
             Spacer(Modifier.height(12.dp))
             ApexCard(modifier = Modifier.fillMaxWidth()) {
                 Column {
@@ -190,6 +214,12 @@ fun EnVivoScreen(viewModel: LiveViewModel) {
                         ExtraCell("MAP", state.map?.let { "$it" }, Modifier.weight(1f))
                         ExtraCell("Admisión", state.intakeTemp?.let { "$it°" }, Modifier.weight(1f))
                         ExtraCell("Voltaje", state.voltage?.let { "%.1f".format(it) }, Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        ExtraCell("STFT", state.shortTrim?.let { fmtTrim(it) }, Modifier.weight(1f))
+                        ExtraCell("LTFT", state.longTrim?.let { fmtTrim(it) }, Modifier.weight(1f))
+                        Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -347,6 +377,9 @@ private fun buildAlerts(state: com.apex.app.ui.LiveUiState): List<String> {
     if (m != null && m <= 0) list.add("MAP sin señal: revisa el sensor")
     return list
 }
+
+/** Formatea un ajuste de mezcla con signo: +5% / -3%. */
+private fun fmtTrim(v: Int): String = (if (v > 0) "+$v" else "$v") + "%"
 
 private fun statusColor(state: ConnectionState) = when (state) {
     is ConnectionState.Connected -> ApexColors.Green

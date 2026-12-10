@@ -18,7 +18,9 @@ import com.apex.app.data.obd.commands.FuelRateCommand
 import com.apex.app.data.obd.commands.IntakeTempCommand
 import com.apex.app.data.obd.commands.MafCommand
 import com.apex.app.data.obd.commands.MapCommand
+import com.apex.app.data.obd.commands.LongFuelTrimCommand
 import com.apex.app.data.obd.commands.RpmCommand
+import com.apex.app.data.obd.commands.ShortFuelTrimCommand
 import com.apex.app.data.obd.commands.SpeedCommand
 import com.apex.app.data.obd.commands.ThrottleCommand
 import com.apex.app.data.obd.commands.TimingAdvanceCommand
@@ -53,6 +55,10 @@ data class LiveUiState(
     val fuelLh: Float? = null,          // consumo instantáneo (litros/hora)
     val kmPerGalLive: Float? = null,    // rendimiento instantáneo (km/galón)
     val fuelDiag: String? = null,       // diagnóstico: qué devuelve cada sensor
+    val shortTrim: Int? = null,         // ajuste de mezcla corto plazo (STFT, %)
+    val longTrim: Int? = null,          // ajuste de mezcla largo plazo (LTFT, %)
+    val idleStable: Boolean? = null,    // estabilidad de ralentí (null = no está en ralentí)
+    val idleSpread: Int? = null,        // variación de RPM en ralentí (máx - mín)
     val log: List<String> = emptyList()
 )
 
@@ -81,7 +87,12 @@ class LiveViewModel(
     private val voltageCmd = VoltageCommand()
     private val fuelRateCmd = FuelRateCommand()
     private val mafLiveCmd = MafCommand()
+    private val shortTrimCmd = ShortFuelTrimCommand()
+    private val longTrimCmd = LongFuelTrimCommand()
     private var pollJob: Job? = null
+
+    // Muestras de RPM en ralentí para medir la estabilidad.
+    private val idleSamples = ArrayList<Int>()
 
     // Parámetros de consumo (se fijan al conectar desde el perfil).
     private var liveAfr = 14.7
@@ -89,7 +100,7 @@ class LiveViewModel(
     private var liveDisp = 0.0
 
     private val extraReaders: List<suspend () -> Unit> = listOf(
-        ::readThrottle, ::readLoad, ::readMap, ::readIntake, ::readVoltage, ::readFuelLive
+        ::readThrottle, ::readLoad, ::readMap, ::readIntake, ::readVoltage, ::readFuelLive, ::readTrims
     )
     private var extraIndex = 0
 
@@ -296,7 +307,48 @@ class LiveViewModel(
         val r = transport.send(rpmCmd.command)
         if (r is Result.Success) {
             val v = rpmCmd.parse(r.data)
-            if (v is Result.Success) _ui.value = _ui.value.copy(rpm = v.data)
+            if (v is Result.Success) {
+                _ui.value = _ui.value.copy(rpm = v.data)
+                updateIdle(v.data)
+            }
+        }
+    }
+
+    /** Lee los ajustes de mezcla (STFT/LTFT). Si el carro no los da, quedan en null. */
+    private suspend fun readTrims() {
+        val st = readIntRaw(shortTrimCmd)
+        val lt = readIntRaw(longTrimCmd)
+        if (st != null || lt != null) {
+            _ui.value = _ui.value.copy(
+                shortTrim = st ?: _ui.value.shortTrim,
+                longTrim = lt ?: _ui.value.longTrim
+            )
+        }
+    }
+
+    /**
+     * Mide la estabilidad del ralentí: junta muestras de RPM cuando el carro está
+     * quieto, caliente y sin acelerar, y calcula cuánto varían (máx - mín).
+     */
+    private fun updateIdle(rpm: Int) {
+        val s = _ui.value
+        val speed = s.speed ?: 0
+        val throttle = s.throttle
+        val coolant = s.coolant ?: 0
+        val atIdle = speed == 0 && rpm in 400..1300 &&
+            (throttle == null || throttle <= 5) && coolant >= 60
+        if (!atIdle) {
+            idleSamples.clear()
+            if (s.idleStable != null || s.idleSpread != null) {
+                _ui.value = _ui.value.copy(idleStable = null, idleSpread = null)
+            }
+            return
+        }
+        idleSamples.add(rpm)
+        if (idleSamples.size > 20) idleSamples.removeAt(0)
+        if (idleSamples.size >= 8) {
+            val spread = (idleSamples.maxOrNull() ?: rpm) - (idleSamples.minOrNull() ?: rpm)
+            _ui.value = _ui.value.copy(idleSpread = spread, idleStable = spread <= 80)
         }
     }
 
