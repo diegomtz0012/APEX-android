@@ -6,14 +6,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,8 +42,7 @@ fun GaugeCard(
     label: String,
     unit: String,
     accent: Color = ApexColors.Orange,
-    modifier: Modifier = Modifier,
-    status: Color? = null
+    modifier: Modifier = Modifier
 ) {
     val target = ((value ?: 0).toFloat() / max).coerceIn(0f, 1f)
     val fraction by animateFloatAsState(
@@ -105,13 +101,7 @@ fun GaugeCard(
             }
         }
         Spacer(modifier = Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (status != null) {
-                Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(status))
-                Spacer(modifier = Modifier.width(4.dp))
-            }
-            Text(text = label, color = ApexColors.Faint, fontSize = 9.sp, fontFamily = ApexMono)
-        }
+        Text(text = label, color = ApexColors.Faint, fontSize = 9.sp, fontFamily = ApexMono)
     }
 }
 
