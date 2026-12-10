@@ -336,13 +336,16 @@ private fun ExtraCell(label: String, value: String?, modifier: Modifier = Modifi
  * Alertas: solo lo que de verdad está fuera de rango (no dependiente de cómo se maneja).
  * Lista vacía = todo en orden.
  */
-private fun buildAlerts(state: com.apex.app.ui.LiveUiState): List<String> = buildList {
-    state.coolant?.let { if (it > 110) add("Temperatura alta: ${it}°C") }
-    state.voltage?.let {
-        if (it < 12.2f) add("Voltaje bajo: %.1f V (batería/alternador)".format(it))
-        else if (it > 15.0f) add("Voltaje alto: %.1f V (regulador)".format(it))
-    }
-    state.map?.let { if (it <= 0) add("MAP sin señal: revisa el sensor") }
+private fun buildAlerts(state: com.apex.app.ui.LiveUiState): List<String> {
+    val list = ArrayList<String>()
+    val c = state.coolant
+    if (c != null && c > 110) list.add("Temperatura alta: ${c}°C")
+    val v = state.voltage
+    if (v != null && v < 12.2f) list.add("Voltaje bajo: %.1f V (batería/alternador)".format(v))
+    else if (v != null && v > 15.0f) list.add("Voltaje alto: %.1f V (regulador)".format(v))
+    val m = state.map
+    if (m != null && m <= 0) list.add("MAP sin señal: revisa el sensor")
+    return list
 }
 
 private fun statusColor(state: ConnectionState) = when (state) {
