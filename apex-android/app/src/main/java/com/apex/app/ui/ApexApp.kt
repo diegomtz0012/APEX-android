@@ -34,10 +34,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.apex.app.data.vehicle.VehicleProfileRepository
-import com.apex.app.ui.screens.AsistenteScreen
 import com.apex.app.ui.screens.CarroScreen
 import com.apex.app.ui.screens.DiagnosticoScreen
-import com.apex.app.ui.screens.DynoScreen
 import com.apex.app.ui.screens.EnVivoScreen
 import com.apex.app.ui.screens.EscanerScreen
 import com.apex.app.ui.screens.HistorialScreen
@@ -55,7 +53,6 @@ fun ApexApp(
     measureViewModel: MeasureViewModel,
     scannerViewModel: ScannerViewModel,
     tripViewModel: TripViewModel,
-    dynoViewModel: DynoViewModel,
     vehicleRepository: VehicleProfileRepository
 ) {
     var tab by rememberSaveable { mutableStateOf(0) }
@@ -105,10 +102,8 @@ fun ApexApp(
                     dest = moreDest,
                     onOpen = { moreDest = it },
                     onBack = { moreDest = null },
-                    liveViewModel = liveViewModel,
                     measureViewModel = measureViewModel,
                     scannerViewModel = scannerViewModel,
-                    dynoViewModel = dynoViewModel,
                     vehicleRepository = vehicleRepository
                 )
             }
@@ -121,10 +116,8 @@ private fun MoreSection(
     dest: String?,
     onOpen: (String) -> Unit,
     onBack: () -> Unit,
-    liveViewModel: LiveViewModel,
     measureViewModel: MeasureViewModel,
     scannerViewModel: ScannerViewModel,
-    dynoViewModel: DynoViewModel,
     vehicleRepository: VehicleProfileRepository
 ) {
     if (dest == null) {
@@ -134,20 +127,16 @@ private fun MoreSection(
     Column(modifier = Modifier.fillMaxSize()) {
         BackBar(
             title = when (dest) {
-                "asistente" -> "Asistente"
                 "historial" -> "Historial"
                 "escaner" -> "Escáner de fallas"
-                "dyno" -> "Dinamómetro"
                 "diagnostico" -> "Diagnóstico APEX"
                 else -> "Tu carro"
             },
             onBack = onBack
         )
         when (dest) {
-            "asistente" -> AsistenteScreen(liveViewModel, measureViewModel, scannerViewModel, vehicleRepository)
             "historial" -> HistorialScreen(measureViewModel)
             "escaner" -> EscanerScreen(scannerViewModel)
-            "dyno" -> DynoScreen(dynoViewModel)
             "diagnostico" -> DiagnosticoScreen()
             else -> CarroScreen(vehicleRepository)
         }
