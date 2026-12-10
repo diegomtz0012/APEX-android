@@ -137,9 +137,9 @@ fun EnVivoScreen(viewModel: LiveViewModel) {
 
             // Medidores (acento distinto cada uno)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GaugeCard(state.rpm, 7000, "RPM", "rpm", ApexColors.Orange, Modifier.weight(1f))
-                GaugeCard(state.coolant, 120, "TEMP", "°C", ApexColors.Green, Modifier.weight(1f))
-                GaugeCard(state.speed, 220, "VEL", "km/h", ApexColors.Cyan, Modifier.weight(1f))
+                GaugeCard(state.rpm, 7000, "RPM", "rpm", ApexColors.Orange, Modifier.weight(1f), dotPresent(state.rpm))
+                GaugeCard(state.coolant, 120, "TEMP", "°C", ApexColors.Green, Modifier.weight(1f), dotTemp(state.coolant))
+                GaugeCard(state.speed, 220, "VEL", "km/h", ApexColors.Cyan, Modifier.weight(1f), dotPresent(state.speed))
             }
 
             Spacer(Modifier.height(12.dp))
@@ -148,15 +148,15 @@ fun EnVivoScreen(viewModel: LiveViewModel) {
                     SectionLabel("Más datos")
                     Spacer(Modifier.height(14.dp))
                     Row(modifier = Modifier.fillMaxWidth()) {
-                        ExtraCell("Acelerador", state.throttle?.let { "$it%" }, Modifier.weight(1f))
-                        ExtraCell("Carga", state.load?.let { "$it%" }, Modifier.weight(1f))
-                        ExtraCell("Avance", state.timing?.let { "$it°" }, Modifier.weight(1f))
+                        ExtraCell("Acelerador", state.throttle?.let { "$it%" }, dotPresent(state.throttle), Modifier.weight(1f))
+                        ExtraCell("Carga", state.load?.let { "$it%" }, dotPresent(state.load), Modifier.weight(1f))
+                        ExtraCell("Avance", state.timing?.let { "$it°" }, dotPresent(state.timing), Modifier.weight(1f))
                     }
                     Spacer(Modifier.height(16.dp))
                     Row(modifier = Modifier.fillMaxWidth()) {
-                        ExtraCell("MAP", state.map?.let { "$it" }, Modifier.weight(1f))
-                        ExtraCell("Admisión", state.intakeTemp?.let { "$it°" }, Modifier.weight(1f))
-                        ExtraCell("Voltaje", state.voltage?.let { "%.1f".format(it) }, Modifier.weight(1f))
+                        ExtraCell("MAP", state.map?.let { "$it" }, dotMap(state.map), Modifier.weight(1f))
+                        ExtraCell("Admisión", state.intakeTemp?.let { "$it°" }, dotPresent(state.intakeTemp), Modifier.weight(1f))
+                        ExtraCell("Voltaje", state.voltage?.let { "%.1f".format(it) }, dotVolt(state.voltage), Modifier.weight(1f))
                     }
                 }
             }
@@ -291,12 +291,36 @@ private fun ConnPill(conn: ConnectionState) {
 }
 
 @Composable
-private fun ExtraCell(label: String, value: String?, modifier: Modifier = Modifier) {
+private fun ExtraCell(label: String, value: String?, status: Color? = null, modifier: Modifier = Modifier) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(text = value ?: "—", color = ApexColors.Orange, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = ApexDisplay)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (status != null) {
+                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(status))
+                Spacer(Modifier.width(5.dp))
+            }
+            Text(text = value ?: "—", color = ApexColors.Orange, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = ApexDisplay)
+        }
         Spacer(Modifier.height(2.dp))
         Text(text = label, color = ApexColors.Muted, fontSize = 10.sp)
     }
+}
+
+/** Verde = responde con dato válido · Rojo = problema real · null = no da el dato (gris). */
+private fun dotPresent(v: Any?): Color? = if (v == null) null else ApexColors.Green
+private fun dotMap(v: Int?): Color? = when {
+    v == null -> null
+    v <= 0 -> ApexColors.Red        // 0 kPa es imposible con el motor: sensor muerto/pegado
+    else -> ApexColors.Green
+}
+private fun dotTemp(v: Int?): Color? = when {
+    v == null -> null
+    v > 110 -> ApexColors.Red        // sobrecalentamiento
+    else -> ApexColors.Green
+}
+private fun dotVolt(v: Float?): Color? = when {
+    v == null -> null
+    v < 12.2f || v > 15.0f -> ApexColors.Red   // batería/alternador fuera de rango
+    else -> ApexColors.Green
 }
 
 private fun statusColor(state: ConnectionState) = when (state) {
