@@ -47,6 +47,27 @@ class TripRepository(context: Context) {
                         )
                     )
                 }
+                val sampArr = o.optJSONArray("samples") ?: JSONArray()
+                val samples = ArrayList<TripSample>(sampArr.length())
+                for (s in 0 until sampArr.length()) {
+                    val sa = sampArr.getJSONArray(s)
+                    samples.add(
+                        TripSample(
+                            tSec = sa.getInt(0),
+                            timeMillis = sa.getLong(1),
+                            rpm = sa.getInt(2),
+                            speed = sa.getInt(3),
+                            throttle = sa.getInt(4),
+                            map = sa.getInt(5),
+                            load = sa.getInt(6),
+                            stft = sa.getInt(7),
+                            ltft = sa.getInt(8),
+                            coolant = sa.getInt(9),
+                            voltage = sa.getDouble(10),
+                            event = sa.optString(11, "")
+                        )
+                    )
+                }
                 list.add(
                     Trip(
                         id = o.getLong("id"),
@@ -76,7 +97,8 @@ class TripRepository(context: Context) {
                         ecoScore = o.optInt("ecoScore", 0),
                         analysis = o.optString("analysis", ""),
                         routeFlags = flags,
-                        anomalies = anomalies
+                        anomalies = anomalies,
+                        samples = samples
                     )
                 )
             }
@@ -133,6 +155,16 @@ class TripRepository(context: Context) {
                 )
             }
             o.put("anomalies", anomArr)
+            val sampArr = JSONArray()
+            t.samples.forEach { s ->
+                sampArr.put(
+                    JSONArray()
+                        .put(s.tSec).put(s.timeMillis).put(s.rpm).put(s.speed)
+                        .put(s.throttle).put(s.map).put(s.load).put(s.stft)
+                        .put(s.ltft).put(s.coolant).put(s.voltage).put(s.event)
+                )
+            }
+            o.put("samples", sampArr)
             array.put(o)
         }
         runCatching { file.writeText(array.toString()) }

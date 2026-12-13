@@ -17,6 +17,7 @@ import com.apex.app.data.bluetooth.ConnectionState
 import com.apex.app.data.location.GpsPoint
 import com.apex.app.data.obd.ObdCommand
 import com.apex.app.data.obd.commands.CoolantCommand
+import com.apex.app.data.obd.commands.EngineLoadCommand
 import com.apex.app.data.obd.commands.FuelPressureCommand
 import com.apex.app.data.obd.commands.FuelRailPressureCommand
 import com.apex.app.data.obd.commands.FuelRateCommand
@@ -28,12 +29,14 @@ import com.apex.app.data.obd.commands.OilTempCommand
 import com.apex.app.data.obd.commands.RpmCommand
 import com.apex.app.data.obd.commands.ShortFuelTrimCommand
 import com.apex.app.data.obd.commands.ThrottleCommand
+import com.apex.app.data.obd.commands.VoltageCommand
 import com.apex.app.data.trip.Anomaly
 import com.apex.app.data.trip.LatLng
 import com.apex.app.data.trip.RouteFlag
 import com.apex.app.data.trip.RpmBand
 import com.apex.app.data.trip.Trip
 import com.apex.app.data.trip.TripMode
+import com.apex.app.data.trip.TripSample
 import com.apex.app.ui.TripUiState
 import com.apex.app.core.Result
 import kotlinx.coroutines.CoroutineScope
@@ -47,6 +50,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -79,6 +83,18 @@ class TripService : Service() {
         private const val HARD_BRAKE_KMHS = 13.0
         private const val ANOMALY_GAP_MS = 12_000L
         private const val PRESSURE_LOW_FRACTION = 0.55
+
+        // Caja negra (traza) y detección de tirón / comportamiento anormal.
+        private const val SAMPLE_EVERY_CYCLES = 2     // una muestra ~cada 2 s
+        private const val MAX_SAMPLES = 3000          // ~100 min de traza por viaje
+        private const val RPM_JUMP = 250              // salto brusco de RPM (cabeceo)
+        private const val RPM_DROP_LOAD = 180         // caída de RPM pidiendo fuerza
+        private const val POWER_THROTTLE = 45         // % de acelerador = "pide fuerza"
+        private const val JUMP_SPEED_MAX = 30         // el salto solo cuenta a baja velocidad
+        private const val THROTTLE_STEADY = 6         // el acelerador casi no se movió
+        private const val TRIM_SUM_HIGH = 20          // |STFT+LTFT| alto (%)
+        private const val VOLT_LOW = 12.2
+        private const val VOLT_HIGH = 15.0
 
         private val _state = MutableStateFlow(TripUiState())
         val state: StateFlow<TripUiState> = _state.asStateFlow()
@@ -158,6 +174,11 @@ class TripService : Service() {
     private val lastAnomalyAt = HashMap<String, Long>()
     private var cycle = 0
 
+    // Caja negra (serie temporal) y memoria para detectar saltos.
+    private val samples = ArrayList<TripSample>()
+    private var prevSampleRpm = 0
+    private var prevThrottle: Int? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -205,6 +226,7 @@ class TripService : Service() {
         hardAccel = 0; hardBrake = 0; climbM = 0.0; dropM = 0.0; lastAlt = null
         prevKmh = 0f; prevPointMillis = 0L
         anomalies.clear(); lastAnomalyAt.clear(); cycle = 0
+        samples.clear(); prevSampleRpm = 0; prevThrottle = null
         startMillis = System.currentTimeMillis()
         _state.value = TripUiState(recording = true, mode = mode, message = "Grabando viaje…")
 
@@ -298,7 +320,9 @@ class TripService : Service() {
         val speed = _state.value.curSpeedKmh
 
         // Refrigerante (casi todos los carros).
+        var coolantSample: Int? = null
         readInt(CoolantCommand())?.let { c ->
+            coolantSample = c
             coolantMax = maxOf(coolantMax ?: c, c)
             coolantMin = minOf(coolantMin ?: c, c)
             _state.value = _state.value.copy(curCoolant = c)
@@ -372,6 +396,72 @@ class TripService : Service() {
             }
             lastMafNanos = now
         }
+
+        // ---- Caja negra: detección de tirón y traza en el tiempo ----
+        val events = ArrayList<String>()
+
+        // Salto de RPM (cabeceo): cambio brusco sin que el acelerador lo explique,
+        // a baja velocidad. Clásico de ralentí inestable o fallo de encendido.
+        if (prevSampleRpm > 0 && rpm > 0) {
+            val dRpm = rpm - prevSampleRpm
+            val pt = prevThrottle
+            val dThr = if (throttle != null && pt != null) abs(throttle - pt) else 0
+            if (speed <= JUMP_SPEED_MAX && abs(dRpm) >= RPM_JUMP && dThr <= THROTTLE_STEADY) {
+                val txt = "Salto de RPM (${if (dRpm > 0) "+" else ""}$dRpm)"
+                events.add(txt)
+                flagCurrent(RouteFlag.ANOMALY); addAnomaly("salto_rpm", txt, nowMs)
+            }
+            // Pérdida de fuerza: pides acelerador pero las RPM caen (no responde).
+            if (throttle != null && throttle >= POWER_THROTTLE && dRpm <= -RPM_DROP_LOAD) {
+                val txt = "Pérdida de fuerza (acel ${throttle}%, RPM $dRpm)"
+                events.add(txt)
+                flagCurrent(RouteFlag.ANOMALY); addAnomaly("perdida_fuerza", txt, nowMs)
+            }
+        }
+        prevSampleRpm = rpm
+        prevThrottle = throttle
+
+        // Muestra periódica con los sensores extra (cada ~2 s).
+        if (cycle % SAMPLE_EVERY_CYCLES == 0 && samples.size < MAX_SAMPLES) {
+            val mapKpa = readInt(MapCommand()) ?: TripSample.NO_DATA
+            val load = readInt(EngineLoadCommand()) ?: TripSample.NO_DATA
+            val volt = readFloat(VoltageCommand())?.toDouble() ?: TripSample.NO_DATA_V
+            val st = readInt(ShortFuelTrimCommand()) ?: TripSample.NO_DATA
+            val lt = readInt(LongFuelTrimCommand()) ?: TripSample.NO_DATA
+
+            if (st != TripSample.NO_DATA && lt != TripSample.NO_DATA && abs(st + lt) >= TRIM_SUM_HIGH) {
+                val txt = "Ajuste de mezcla alto (STFT+LTFT ${if (st + lt > 0) "+" else ""}${st + lt}%)"
+                events.add(txt); addAnomaly("trim_alto", txt, nowMs)
+            }
+            if (volt > 0.0 && rpm > 0) {
+                if (volt < VOLT_LOW) {
+                    val txt = "Voltaje bajo (%.1f V)".format(volt)
+                    events.add(txt); addAnomaly("voltaje_bajo", txt, nowMs)
+                } else if (volt > VOLT_HIGH) {
+                    val txt = "Voltaje alto (%.1f V)".format(volt)
+                    events.add(txt); addAnomaly("voltaje_alto", txt, nowMs)
+                }
+            }
+
+            val tSec = ((nowMs - startMillis) / 1000L).toInt()
+            samples.add(
+                TripSample(
+                    tSec = tSec,
+                    timeMillis = nowMs,
+                    rpm = rpm,
+                    speed = speed,
+                    throttle = throttle ?: TripSample.NO_DATA,
+                    map = mapKpa,
+                    load = load,
+                    stft = st,
+                    ltft = lt,
+                    coolant = coolantSample ?: TripSample.NO_DATA,
+                    voltage = volt,
+                    event = events.joinToString(" · ")
+                )
+            )
+        }
+
         _state.value = _state.value.copy(curRpm = rpm)
     }
 
@@ -461,7 +551,8 @@ class TripService : Service() {
             avgRpm = avgRpm, ecoScore = eco,
             analysis = buildAnalysis(durationMs, eco, kmPerL),
             routeFlags = ArrayList(routeFlags),
-            anomalies = ArrayList(anomalies)
+            anomalies = ArrayList(anomalies),
+            samples = ArrayList(samples)
         )
         _trips.value = ServiceGraph.tripRepo.add(trip)
         _state.value = _state.value.copy(

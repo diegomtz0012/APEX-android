@@ -19,6 +19,32 @@ object RouteFlag {
     const val ANOMALY = 2     // RPM alta / temp / presión (rojo)
 }
 
+/**
+ * Una muestra de la "caja negra" del viaje, tomada cada pocos segundos.
+ * Sirve para graficar el comportamiento en el tiempo (Excel) y cazar un tirón.
+ * Los valores que el carro no entregó van con [NO_DATA].
+ */
+data class TripSample(
+    val tSec: Int,          // segundos desde el inicio del viaje
+    val timeMillis: Long,   // reloj (para cruzar con la hora en que sentiste algo)
+    val rpm: Int,
+    val speed: Int,
+    val throttle: Int,      // %  (NO_DATA si no lo dio)
+    val map: Int,           // kPa (NO_DATA)
+    val load: Int,          // %  (NO_DATA)
+    val stft: Int,          // %  (NO_DATA)
+    val ltft: Int,          // %  (NO_DATA)
+    val coolant: Int,       // °C (NO_DATA)
+    val voltage: Double,    // V  (NO_DATA)
+    val event: String = ""  // texto si en esta muestra se detectó algo anormal
+) {
+    companion object {
+        /** Marcador de "el carro no entregó este dato". */
+        const val NO_DATA = 999
+        const val NO_DATA_V = -1.0
+    }
+}
+
 /** Un punto con algo fuera de lo normal durante el viaje (pin en el mapa + fila en Excel). */
 data class Anomaly(
     val lat: Double,
@@ -61,5 +87,6 @@ data class Trip(
     val ecoScore: Int = 0,
     val analysis: String = "",
     val routeFlags: List<Int> = emptyList(),
-    val anomalies: List<Anomaly> = emptyList()
+    val anomalies: List<Anomaly> = emptyList(),
+    val samples: List<TripSample> = emptyList()
 )

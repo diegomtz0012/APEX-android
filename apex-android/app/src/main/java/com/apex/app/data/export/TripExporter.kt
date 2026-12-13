@@ -7,6 +7,7 @@ import com.apex.app.data.trip.RouteFlag
 import com.apex.app.data.trip.Trip
 import com.apex.app.data.trip.TripMode
 import com.apex.app.data.trip.TripRepository
+import com.apex.app.data.trip.TripSample
 import com.apex.app.data.vehicle.VehicleProfileRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,6 +31,7 @@ object TripExporter {
             val sheets = listOf(
                 consolidadoSheet(withAddresses, profile, price),
                 resumenSheet(withAddresses, price),
+                trazaSheet(withAddresses),
                 zonasSheet(withAddresses),
                 recorridoSheet(withAddresses)
             )
@@ -216,6 +218,51 @@ object TripExporter {
         return Sheet("Recorrido", rows)
     }
 
+    /**
+     * Hoja Traza: la "caja negra" del viaje, muestra por muestra en el tiempo.
+     * Es la hoja con la que se evidencia un tirón: seleccionas RPM (o MAP, carga,
+     * trims) y la graficas; la columna Evento marca justo dónde se detectó algo.
+     */
+    private fun trazaSheet(trips: List<Trip>): Sheet {
+        val rows = ArrayList<List<Cell>>()
+        rows.add(
+            listOf(
+                "Fecha viaje", "t (s)", "Hora", "RPM", "Vel (km/h)", "Acel (%)",
+                "MAP (kPa)", "Carga (%)", "STFT (%)", "LTFT (%)", "Temp (C)",
+                "Voltaje (V)", "Evento"
+            ).map { Cell.Str(it) }
+        )
+        trips.forEach { t ->
+            t.samples.forEach { s ->
+                rows.add(
+                    listOf(
+                        Cell.Str(dateStr(t.dateMillis)),
+                        Cell.Num(s.tSec.toDouble()),
+                        Cell.Str(timeStr(s.timeMillis)),
+                        Cell.Num(s.rpm.toDouble()),
+                        Cell.Num(s.speed.toDouble()),
+                        intOrDash(s.throttle),
+                        intOrDash(s.map),
+                        intOrDash(s.load),
+                        intOrDash(s.stft),
+                        intOrDash(s.ltft),
+                        intOrDash(s.coolant),
+                        voltOrDash(s.voltage),
+                        Cell.Str(s.event)
+                    )
+                )
+            }
+        }
+        if (rows.size == 1) rows.add(listOf(Cell.Str("Sin traza (graba un viaje con el dispositivo conectado)")))
+        return Sheet("Traza", rows)
+    }
+
+    private fun intOrDash(v: Int): Cell =
+        if (v == TripSample.NO_DATA) Cell.Str("—") else Cell.Num(v.toDouble())
+
+    private fun voltOrDash(v: Double): Cell =
+        if (v <= 0.0) Cell.Str("—") else Cell.Num(round1(v))
+
     private fun modeLabel(mode: String) = when (mode) {
         TripMode.CIUDAD -> "Ciudad"; TripMode.CARRETERA -> "Carretera"; else -> "Viaje"
     }
@@ -225,6 +272,11 @@ object TripExporter {
         "temp_alta" -> "Temperatura alta"
         "presion_baja" -> "Presion combustible baja"
         "consumo_alto" -> "Consumo alto"
+        "salto_rpm" -> "Salto de RPM (cabeceo)"
+        "perdida_fuerza" -> "Perdida de fuerza"
+        "trim_alto" -> "Ajuste de mezcla alto"
+        "voltaje_bajo" -> "Voltaje bajo"
+        "voltaje_alto" -> "Voltaje alto"
         else -> type
     }
 
